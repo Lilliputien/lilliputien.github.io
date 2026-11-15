@@ -8,7 +8,7 @@
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%234f46e5'/><path d='M9 9h4v14H9zM19 9h4v14h-4zM13 14h6v4h-6z' fill='white'/></svg>">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=3">
+<link rel="stylesheet" href="style.css?v=4">
 </head>
 <body>
 
@@ -51,6 +51,16 @@
       <div id="kpis" class="kpis"></div>
       <div id="wipWarn" class="warn hidden"></div>
       <section id="recap" class="recap"></section>
+
+      <section class="block" id="veilleBlock">
+        <div class="block-head"><h2>Veille IT</h2><span class="muted small">touche un terme surligné</span></div>
+        <div id="veilleDays" class="chips"></div>
+        <div id="veille" class="veille"></div>
+        <details id="lexBox" class="lex hidden">
+          <summary><span>Lexique</span><span id="lexCount" class="muted small"></span></summary>
+          <dl id="lexique"></dl>
+        </details>
+      </section>
 
       <section class="block">
         <div class="block-head"><h2>Maintenant</h2></div>
@@ -138,7 +148,10 @@
   </form>
 </dialog>
 
+<!-- ===== Bulle d'explication des termes ===== -->
+<div id="termTip" class="term-tip hidden" role="tooltip"><b></b><span></span></div>
+
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="app.js?v=3"></script>
+<script src="app.js?v=4"></script>
 </body>
 </html>

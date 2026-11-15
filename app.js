@@ -20,8 +20,9 @@ const esc = (v) => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<'
 const show = (id, on = true) => $(id).classList.toggle('hidden', !on);
 
 let sb = null;
-let DATA = { projects: [], ideas: [], journal: [], recap: null, platforms: [], settings: {} };
+let DATA = { projects: [], ideas: [], journal: [], recap: null, platforms: [], settings: {}, veille: [] };
 let FILTER = 'all';
+let VEILLE_DAY = null;    // jour de veille affiché (null = le plus récent)
 let EDITING = null;       // id du projet en cours d'édition, ou null pour un nouveau
 let PROMOTING = null;     // id de l'idée en cours de promotion
 let BOOTED = false;
@@ -142,16 +143,17 @@ async function boot() {
 /* ---------- données ---------- */
 async function loadAll() {
   const q = (p) => p.then(r => { if (r.error) throw r.error; return r.data; });
-  const [projects, ideas, journal, recaps, platforms, settings] = await withTimeout(Promise.all([
+  const [projects, ideas, journal, recaps, platforms, settings, veille] = await withTimeout(Promise.all([
     q(sb.from('hub_projects').select('*').order('sort').order('name')),
     q(sb.from('hub_ideas').select('*').eq('status', 'nouvelle').order('created_at', { ascending: false })),
     q(sb.from('hub_journal').select('*').order('created_at', { ascending: false }).limit(30)),
     q(sb.from('hub_recaps').select('*').order('week_start', { ascending: false }).limit(1)),
     q(sb.from('hub_platforms').select('*').order('sort')),
     q(sb.from('hub_settings').select('*')),
+    q(sb.from('hub_veille').select('day, content, glossary').order('day', { ascending: false }).limit(14)),
   ]), 12000, 'load-timeout');
   DATA = {
-    projects, ideas, journal, platforms,
+    projects, ideas, journal, platforms, veille,
     recap: recaps[0] || null,
     settings: Object.fromEntries(settings.map(s => [s.key, s.value])),
   };
@@ -160,7 +162,7 @@ async function refresh() { await loadAll(); render(); }
 
 /* ---------- rendu ---------- */
 function render() {
-  renderKpis(); renderRecap(); renderNow(); renderFilters(); renderProjects();
+  renderKpis(); renderRecap(); renderVeille(); renderNow(); renderFilters(); renderProjects();
   renderIdeas(); renderNoteSelect(); renderPlatforms(); renderJournal(); renderSync();
 }
 
@@ -191,6 +193,113 @@ function renderRecap() {
     const week = DATA.journal.filter(j => Date.now() - new Date(j.created_at) < 7 * 86400000).length;
     $('#recap').innerHTML = `<div class="label">Récap de la semaine</div><p>Le premier récap arrivera dimanche soir. ${week} entrée${week > 1 ? 's' : ''} au journal cette semaine.</p>`;
   }
+}
+
+/* ---------- veille IT + bulles d'explication ---------- */
+function glossaryOf(v) {
+  return (Array.isArray(v?.glossary) ? v.glossary : [])
+    .filter(g => g && g.term && g.def)
+    .map(g => ({ term: String(g.term).trim(), def: String(g.def).trim() }))
+    .filter(g => g.term.length > 1);
+}
+// Surligne les termes du lexique dans un morceau de texte brut (déjà hors liens)
+function highlightTerms(text, terms) {
+  if (!terms.length) return esc(text);
+  const sorted = [...terms].sort((a, b) => b.term.length - a.term.length); // le plus long d'abord
+  const rx = new RegExp('(?<![\\p{L}\\p{N}])(' + sorted.map(t => t.term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') + ')(?![\\p{L}\\p{N}])', 'giu');
+  const idx = new Map(terms.map((t, i) => [t.term.toLowerCase(), i]));
+  let out = '', last = 0, m;
+  while ((m = rx.exec(text))) {
+    const i = idx.get(m[1].toLowerCase());
+    out += esc(text.slice(last, m.index)) + `<button type="button" class="term" data-term="${i}">${esc(m[1])}</button>`;
+    last = m.index + m[1].length;
+  }
+  return out + esc(text.slice(last));
+}
+// Une ligne de texte → HTML : liens en « source », termes surlignés
+function lineHtml(line, terms) {
+  const urlRx = /https?:\/\/[^\s)<>"]+/g;
+  let out = '', last = 0, m;
+  while ((m = urlRx.exec(line))) {
+    out += highlightTerms(line.slice(last, m.index), terms);
+    const u = safeUrl(m[0].replace(/[.,;]+$/, ''));
+    if (u) {
+      const host = new URL(u).hostname.replace(/^www\./, '');
+      out += `<a class="src" href="${esc(u)}" target="_blank" rel="noopener">${esc(host)}</a>`;
+    } else out += esc(m[0]);
+    last = m.index + m[0].length;
+  }
+  return out + highlightTerms(line.slice(last), terms);
+}
+// Texte de la veille → HTML : ligne « À traiter », titres de thème, points
+function veilleHtml(content, terms) {
+  return content.split('\n').map(raw => {
+    const line = raw.trim();
+    if (!line) return '';
+    if (/^À traiter\s*:/i.test(line)) return `<div class="todo">${lineHtml(line, terms)}</div>`;
+    const isItem = /^[-•*]\s+/.test(line);
+    const isTitle = !isItem && (/^#+\s/.test(line) || (line.length <= 60 && !/https?:\/\//.test(line) && !/[.!?]$/.test(line)));
+    if (isTitle) return `<div class="vh">${esc(line.replace(/^#+\s*/, '').replace(/\s*:\s*$/, ''))}</div>`;
+    return `<p${isItem ? ' class="it"' : ''}>${lineHtml(line.replace(/^[-•*]\s+/, ''), terms)}</p>`;
+  }).join('');
+}
+function currentVeille() {
+  return DATA.veille.find(v => v.day === VEILLE_DAY) || DATA.veille[0] || null;
+}
+function renderVeille() {
+  hideTip();
+  const V = DATA.veille;
+  if (!V.length) {
+    $('#veilleDays').innerHTML = '';
+    $('#veille').innerHTML = '<p class="muted">La première veille arrivera demain à 7h45.</p>';
+    show('#lexBox', false);
+    return;
+  }
+  const cur = currentVeille();
+  $('#veilleDays').innerHTML = V.slice(0, 7).map(v =>
+    `<button class="chip ${v.day === cur.day ? 'on' : ''}" data-vday="${esc(v.day)}">${esc(new Date(v.day + 'T00:00:00').toLocaleDateString('fr-BE', { weekday: 'short', day: 'numeric' }))}</button>`).join('');
+  const terms = glossaryOf(cur);
+  $('#veille').innerHTML = veilleHtml(cur.content || '', terms);
+  $('#veille').dataset.day = cur.day;
+  // lexique cumulé sur les jours chargés (sans doublon, le plus récent gagne)
+  const lex = new Map();
+  V.forEach(v => glossaryOf(v).forEach(g => { if (!lex.has(g.term.toLowerCase())) lex.set(g.term.toLowerCase(), g); }));
+  const all = [...lex.values()].sort((a, b) => a.term.localeCompare(b.term, 'fr', { sensitivity: 'base' }));
+  $('#lexCount').textContent = all.length ? `${all.length} terme${all.length > 1 ? 's' : ''}` : '';
+  $('#lexique').innerHTML = all.map(g => `<dt>${esc(g.term)}</dt><dd>${esc(g.def)}</dd>`).join('');
+  show('#lexBox', all.length > 0);
+}
+
+let TIP_FOR = null;
+function showTip(btn) {
+  const cur = currentVeille();
+  const g = glossaryOf(cur)[Number(btn.dataset.term)];
+  if (!g) return;
+  if (TIP_FOR === btn) { hideTip(); return; } // second appui : on ferme
+  hideTip();
+  const tip = $('#termTip');
+  tip.querySelector('b').textContent = g.term;
+  tip.querySelector('span').textContent = g.def;
+  tip.classList.remove('hidden');
+  const r = btn.getBoundingClientRect();
+  const w = Math.min(300, window.innerWidth - 24);
+  tip.style.width = w + 'px';
+  let left = r.left + r.width / 2 - w / 2;
+  left = Math.max(12, Math.min(left, window.innerWidth - w - 12));
+  const h = tip.offsetHeight;
+  const below = r.bottom + 8 + h < window.innerHeight;
+  tip.style.left = left + window.scrollX + 'px';
+  tip.style.top = (below ? r.bottom + 8 : r.top - h - 8) + window.scrollY + 'px';
+  tip.style.setProperty('--arrow-x', (r.left + r.width / 2 - left) + 'px');
+  tip.classList.toggle('above', !below);
+  btn.classList.add('on');
+  TIP_FOR = btn;
+}
+function hideTip() {
+  const tip = $('#termTip');
+  if (tip) tip.classList.add('hidden');
+  if (TIP_FOR) TIP_FOR.classList.remove('on');
+  TIP_FOR = null;
 }
 
 function nowItems() {
@@ -440,6 +549,11 @@ function alertInline(sel, msg) {
 
 /* ---------- événements ---------- */
 document.addEventListener('click', (e) => {
+  const t = e.target.closest('.term');
+  if (t) { showTip(t); return; }
+  if (!e.target.closest('#termTip')) hideTip();
+  const vd = e.target.closest('[data-vday]');
+  if (vd) { VEILLE_DAY = vd.dataset.vday; renderVeille(); return; }
   const a = e.target.closest('[data-action]');
   if (a) {
     const act = a.dataset.action;
@@ -464,6 +578,8 @@ $('#editForm').addEventListener('submit', saveEditor);
 $('#editor').addEventListener('close', () => { EDITING = null; PROMOTING = null; unlockScroll(); });
 $('#ideaForm').addEventListener('submit', addIdea);
 $('#noteForm').addEventListener('submit', addNote);
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') hideTip(); });
+window.addEventListener('resize', hideTip);
 
 // retour sur l'onglet : rafraîchir les données (le hub peut avoir été mis à jour par Claude)
 document.addEventListener('visibilitychange', () => {
