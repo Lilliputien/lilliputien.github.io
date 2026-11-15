@@ -95,6 +95,27 @@ textarea{resize:vertical}
 .veille .vh:first-child{margin-top:0}
 .veille p.it{position:relative;padding-left:14px}
 .veille p.it::before{content:"";position:absolute;left:2px;top:.62em;width:5px;height:5px;border-radius:50%;background:var(--muted)}
+.veille .it-row{display:flex;align-items:flex-start;gap:6px}
+.veille .it-row p.it{flex:1;min-width:0}
+.flag-btn{flex:none;background:none;border:1px solid transparent;border-radius:6px;color:var(--muted);cursor:pointer;font-size:14px;line-height:1;width:30px;height:28px;opacity:.55;-webkit-tap-highlight-color:transparent}
+.flag-btn:hover{opacity:1;border-color:var(--border)}
+.flag-btn.on{opacity:1;color:var(--ur);background:var(--ur-bg)}
+.veille .flagged p.it::before{background:var(--ur)}
+.flag-tag{display:inline-block;font-size:11px;font-weight:600;color:var(--ur);background:var(--ur-bg);border-radius:99px;padding:0 7px;white-space:nowrap}
+.flag-menu{display:flex;flex-direction:column;gap:2px;padding:8px}
+.flag-menu b{padding:2px 6px 4px}
+.fm-opt{text-align:left;background:none;border:none;border-radius:6px;padding:8px;cursor:pointer;font-size:14px}
+.fm-opt:hover,.fm-opt.on{background:var(--card-2)}
+.fm-opt.on{font-weight:600}
+.fm-del{color:var(--bl);font-size:13px;border-top:1px solid var(--border);border-radius:0 0 6px 6px;margin-top:2px}
+.fl-list{list-style:none;display:flex;flex-direction:column;gap:6px}
+.fl-list li{background:var(--card-2);border-radius:8px;padding:8px 10px}
+.fl-check{display:flex;gap:10px;align-items:flex-start;cursor:pointer;font-size:13px}
+.fl-check input{width:18px;height:18px;flex:none;margin-top:1px;accent-color:var(--accent)}
+.fl-meta{display:flex;align-items:center;gap:4px;flex-wrap:wrap;font-size:11px;color:var(--muted);margin:2px 0 0 28px}
+.fl-meta a{color:var(--muted)}
+.fl-meta .link-btn{margin-left:auto}
+.fl-list li.done .fl-check span{text-decoration:line-through;color:var(--muted)}
 .veille .todo{background:var(--ur-bg);color:var(--ur);border-radius:8px;padding:8px 12px;font-weight:500}
 .veille a.src{font-size:11px;text-decoration:none;color:var(--muted);background:var(--card-2);border:1px solid var(--border);border-radius:6px;padding:0 6px;white-space:nowrap}
 .veille a.src:hover{color:var(--text);border-color:var(--muted)}

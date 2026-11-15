@@ -20,7 +20,8 @@ const esc = (v) => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<'
 const show = (id, on = true) => $(id).classList.toggle('hidden', !on);
 
 let sb = null;
-let DATA = { projects: [], ideas: [], journal: [], recap: null, platforms: [], settings: {}, veille: [] };
+let DATA = { projects: [], ideas: [], journal: [], recap: null, platforms: [], settings: {}, veille: [], flags: [] };
+let VEILLE_ITEMS = [];    // points de la veille affichée : { text, url }
 let FILTER = 'all';
 let VEILLE_DAY = null;    // jour de veille affiché (null = le plus récent)
 let EDITING = null;       // id du projet en cours d'édition, ou null pour un nouveau
@@ -143,7 +144,8 @@ async function boot() {
 /* ---------- données ---------- */
 async function loadAll() {
   const q = (p) => p.then(r => { if (r.error) throw r.error; return r.data; });
-  const [projects, ideas, journal, recaps, platforms, settings, veille] = await withTimeout(Promise.all([
+  const since = new Date(Date.now() - 30 * 86400000).toISOString();
+  const [projects, ideas, journal, recaps, platforms, settings, veille, flags] = await withTimeout(Promise.all([
     q(sb.from('hub_projects').select('*').order('sort').order('name')),
     q(sb.from('hub_ideas').select('*').eq('status', 'nouvelle').order('created_at', { ascending: false })),
     q(sb.from('hub_journal').select('*').order('created_at', { ascending: false }).limit(30)),
@@ -151,9 +153,11 @@ async function loadAll() {
     q(sb.from('hub_platforms').select('*').order('sort')),
     q(sb.from('hub_settings').select('*')),
     q(sb.from('hub_veille').select('day, content, glossary').order('day', { ascending: false }).limit(14)),
+    // infos classées : toutes celles à traiter + celles faites depuis 30 jours
+    q(sb.from('hub_veille_flags').select('*').or(`done.eq.false,done_at.gt.${since}`).order('created_at', { ascending: false })),
   ]), 12000, 'load-timeout');
   DATA = {
-    projects, ideas, journal, platforms, veille,
+    projects, ideas, journal, platforms, veille, flags,
     recap: recaps[0] || null,
     settings: Object.fromEntries(settings.map(s => [s.key, s.value])),
   };
@@ -162,7 +166,7 @@ async function refresh() { await loadAll(); render(); }
 
 /* ---------- rendu ---------- */
 function render() {
-  renderKpis(); renderRecap(); renderVeille(); renderNow(); renderFilters(); renderProjects();
+  renderKpis(); renderRecap(); renderVeille(); renderFlags(); renderNow(); renderFilters(); renderProjects();
   renderIdeas(); renderNoteSelect(); renderPlatforms(); renderJournal(); renderSync();
 }
 
@@ -232,7 +236,17 @@ function lineHtml(line, terms) {
   return out + highlightTerms(line.slice(last), terms);
 }
 // Texte de la veille → HTML : ligne « À traiter », titres de thème, points
-function veilleHtml(content, terms) {
+// Texte d'un point sans la parenthèse finale des sources, et 1re URL
+function itemParts(line) {
+  const url = (line.match(/https?:\/\/[^\s)<>"]+/) || [null])[0];
+  const text = line.replace(/^[-•*]\s+/, '').replace(/\s*\((?:[^()]*https?:\/\/[^()]*)\)\s*\.?\s*$/, '').trim();
+  return { text, url: url ? safeUrl(url.replace(/[.,;]+$/, '')) : null };
+}
+function flagFor(day, text) {
+  return DATA.flags.find(f => f.day === day && f.item === text) || null;
+}
+function veilleHtml(content, terms, day) {
+  VEILLE_ITEMS = [];
   return content.split('\n').map(raw => {
     const line = raw.trim();
     if (!line) return '';
@@ -240,14 +254,20 @@ function veilleHtml(content, terms) {
     const isItem = /^[-•*]\s+/.test(line);
     const isTitle = !isItem && (/^#+\s/.test(line) || (line.length <= 60 && !/https?:\/\//.test(line) && !/[.!?]$/.test(line)));
     if (isTitle) return `<div class="vh">${esc(line.replace(/^#+\s*/, '').replace(/\s*:\s*$/, ''))}</div>`;
-    return `<p${isItem ? ' class="it"' : ''}>${lineHtml(line.replace(/^[-•*]\s+/, ''), terms)}</p>`;
+    const body = lineHtml(line.replace(/^[-•*]\s+/, ''), terms);
+    if (!isItem) return `<p>${body}</p>`;
+    const parts = itemParts(line);
+    const i = VEILLE_ITEMS.push(parts) - 1;
+    const f = day ? flagFor(day, parts.text) : null;
+    const flagBtn = `<button type="button" class="flag-btn ${f ? 'on' : ''}" data-flag="${i}" title="${f ? esc('Classé : ' + f.category) : 'Classer cette info'}" aria-label="Classer cette info">⚑</button>`;
+    return `<div class="it-row${f ? ' flagged' : ''}"><p class="it">${body}${f ? ` <span class="flag-tag">${esc(f.category)}</span>` : ''}</p>${flagBtn}</div>`;
   }).join('');
 }
 function currentVeille() {
   return DATA.veille.find(v => v.day === VEILLE_DAY) || DATA.veille[0] || null;
 }
 function renderVeille() {
-  hideTip();
+  hideTip(); hideFlagMenu();
   const V = DATA.veille;
   if (!V.length) {
     $('#veilleDays').innerHTML = '';
@@ -259,7 +279,7 @@ function renderVeille() {
   $('#veilleDays').innerHTML = V.slice(0, 7).map(v =>
     `<button class="chip ${v.day === cur.day ? 'on' : ''}" data-vday="${esc(v.day)}">${esc(new Date(v.day + 'T00:00:00').toLocaleDateString('fr-BE', { weekday: 'short', day: 'numeric' }))}</button>`).join('');
   const terms = glossaryOf(cur);
-  $('#veille').innerHTML = veilleHtml(cur.content || '', terms);
+  $('#veille').innerHTML = veilleHtml(cur.content || '', terms, cur.day);
   $('#veille').dataset.day = cur.day;
   // lexique cumulé sur les jours chargés (sans doublon, le plus récent gagne)
   const lex = new Map();
@@ -268,6 +288,101 @@ function renderVeille() {
   $('#lexCount').textContent = all.length ? `${all.length} terme${all.length > 1 ? 's' : ''}` : '';
   $('#lexique').innerHTML = all.map(g => `<dt>${esc(g.term)}</dt><dd>${esc(g.def)}</dd>`).join('');
   show('#lexBox', all.length > 0);
+}
+
+/* ---------- infos de veille classées ---------- */
+function flagCats() {
+  const c = DATA.settings.veille_flag_cats;
+  return Array.isArray(c) && c.length ? c.map(String) : ['À traiter'];
+}
+function renderFlags() {
+  const F = DATA.flags;
+  const todo = F.filter(f => !f.done);
+  const done = F.filter(f => f.done).sort((a, b) => new Date(b.done_at) - new Date(a.done_at));
+  show('#flagsBlock', F.length > 0);
+  $('#flagCount').textContent = todo.length ? `${todo.length} en attente` : 'tout est traité';
+  const cats = flagCats();
+  const order = [...cats, ...new Set(todo.map(f => f.category).filter(c => !cats.includes(c)))];
+  const row = (f) => {
+    const u = safeUrl(f.url);
+    return `<li class="${f.done ? 'done' : ''}">
+      <label class="fl-check"><input type="checkbox" data-flag-done="${f.id}" ${f.done ? 'checked' : ''}><span>${esc(f.item)}</span></label>
+      <div class="fl-meta">${esc(fmtDate(f.day))}${u ? ` · <a href="${esc(u)}" target="_blank" rel="noopener">${esc(new URL(u).hostname.replace(/^www\./, ''))}</a>` : ''}
+        <button class="link-btn" data-flag-del="${f.id}">retirer</button></div>
+    </li>`;
+  };
+  let html = order.map(c => {
+    const list = todo.filter(f => f.category === c);
+    return list.length ? `<div class="group-title">${esc(c)} · ${list.length}</div><ul class="fl-list">${list.map(row).join('')}</ul>` : '';
+  }).join('');
+  if (!todo.length) html = '<p class="muted">Rien en attente.</p>';
+  if (done.length) html += `<details class="done-group"><summary class="group-title">▸ Traitées (30 j) · ${done.length}</summary><ul class="fl-list">${done.map(row).join('')}</ul></details>`;
+  $('#flags').innerHTML = html;
+}
+
+let MENU_FOR = null;
+function openFlagMenu(btn) {
+  if (MENU_FOR === btn) { hideFlagMenu(); return; }
+  hideTip(); hideFlagMenu();
+  const cur = currentVeille();
+  const it = VEILLE_ITEMS[Number(btn.dataset.flag)];
+  if (!cur || !it) return;
+  const f = flagFor(cur.day, it.text);
+  const menu = $('#flagMenu');
+  menu.innerHTML = `<b>Classer dans…</b>` + flagCats().map(c =>
+    `<button type="button" class="fm-opt ${f && f.category === c ? 'on' : ''}" data-flag-cat="${esc(c)}">${f && f.category === c ? '✓ ' : ''}${esc(c)}</button>`).join('')
+    + (f ? `<button type="button" class="fm-opt fm-del" data-flag-cat="">Retirer le classement</button>` : '');
+  menu.classList.remove('hidden');
+  placePopover(menu, btn, 230);
+  MENU_FOR = btn;
+}
+function hideFlagMenu() {
+  const m = $('#flagMenu');
+  if (m) m.classList.add('hidden');
+  MENU_FOR = null;
+}
+async function setFlag(cat) {
+  const cur = currentVeille();
+  const it = MENU_FOR ? VEILLE_ITEMS[Number(MENU_FOR.dataset.flag)] : null;
+  hideFlagMenu();
+  if (!cur || !it) return;
+  const existing = flagFor(cur.day, it.text);
+  let error;
+  if (!cat) {
+    if (existing) ({ error } = await sb.from('hub_veille_flags').delete().eq('id', existing.id));
+  } else {
+    ({ error } = await sb.from('hub_veille_flags').upsert(
+      { day: cur.day, item: it.text, url: it.url, category: cat, done: false, done_at: null },
+      { onConflict: 'day,item' }));
+  }
+  if (error) { alert('Erreur : ' + error.message); return; }
+  await refresh();
+}
+async function toggleFlagDone(id, done) {
+  const { error } = await sb.from('hub_veille_flags')
+    .update({ done, done_at: done ? new Date().toISOString() : null }).eq('id', id);
+  if (error) { alert('Erreur : ' + error.message); return; }
+  await refresh();
+}
+async function deleteFlag(id) {
+  const { error } = await sb.from('hub_veille_flags').delete().eq('id', id);
+  if (error) { alert('Erreur : ' + error.message); return; }
+  await refresh();
+}
+
+// Place une bulle sous (ou au-dessus de) l'élément, sans sortir de l'écran
+function placePopover(el, anchor, maxW) {
+  const r = anchor.getBoundingClientRect();
+  const w = Math.min(maxW, window.innerWidth - 24);
+  el.style.width = w + 'px';
+  let left = r.left + r.width / 2 - w / 2;
+  left = Math.max(12, Math.min(left, window.innerWidth - w - 12));
+  const h = el.offsetHeight;
+  const below = r.bottom + 8 + h < window.innerHeight;
+  el.style.left = left + window.scrollX + 'px';
+  el.style.top = (below ? r.bottom + 8 : r.top - h - 8) + window.scrollY + 'px';
+  el.style.setProperty('--arrow-x', (r.left + r.width / 2 - left) + 'px');
+  el.classList.toggle('above', !below);
 }
 
 let TIP_FOR = null;
@@ -280,18 +395,9 @@ function showTip(btn) {
   const tip = $('#termTip');
   tip.querySelector('b').textContent = g.term;
   tip.querySelector('span').textContent = g.def;
+  hideFlagMenu();
   tip.classList.remove('hidden');
-  const r = btn.getBoundingClientRect();
-  const w = Math.min(300, window.innerWidth - 24);
-  tip.style.width = w + 'px';
-  let left = r.left + r.width / 2 - w / 2;
-  left = Math.max(12, Math.min(left, window.innerWidth - w - 12));
-  const h = tip.offsetHeight;
-  const below = r.bottom + 8 + h < window.innerHeight;
-  tip.style.left = left + window.scrollX + 'px';
-  tip.style.top = (below ? r.bottom + 8 : r.top - h - 8) + window.scrollY + 'px';
-  tip.style.setProperty('--arrow-x', (r.left + r.width / 2 - left) + 'px');
-  tip.classList.toggle('above', !below);
+  placePopover(tip, btn, 300);
   btn.classList.add('on');
   TIP_FOR = btn;
 }
@@ -552,6 +658,13 @@ document.addEventListener('click', (e) => {
   const t = e.target.closest('.term');
   if (t) { showTip(t); return; }
   if (!e.target.closest('#termTip')) hideTip();
+  const fb = e.target.closest('[data-flag]');
+  if (fb) { openFlagMenu(fb); return; }
+  const fc = e.target.closest('[data-flag-cat]');
+  if (fc) { setFlag(fc.dataset.flagCat); return; }
+  if (!e.target.closest('#flagMenu')) hideFlagMenu();
+  const fdel = e.target.closest('[data-flag-del]');
+  if (fdel) { deleteFlag(fdel.dataset.flagDel); return; }
   const vd = e.target.closest('[data-vday]');
   if (vd) { VEILLE_DAY = vd.dataset.vday; renderVeille(); return; }
   const a = e.target.closest('[data-action]');
@@ -578,8 +691,12 @@ $('#editForm').addEventListener('submit', saveEditor);
 $('#editor').addEventListener('close', () => { EDITING = null; PROMOTING = null; unlockScroll(); });
 $('#ideaForm').addEventListener('submit', addIdea);
 $('#noteForm').addEventListener('submit', addNote);
-document.addEventListener('keydown', (e) => { if (e.key === 'Escape') hideTip(); });
-window.addEventListener('resize', hideTip);
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { hideTip(); hideFlagMenu(); } });
+window.addEventListener('resize', () => { hideTip(); hideFlagMenu(); });
+document.addEventListener('change', (e) => {
+  const c = e.target.closest('[data-flag-done]');
+  if (c) toggleFlagDone(c.dataset.flagDone, c.checked);
+});
 
 // retour sur l'onglet : rafraîchir les données (le hub peut avoir été mis à jour par Claude)
 document.addEventListener('visibilitychange', () => {
