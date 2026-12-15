@@ -8,7 +8,7 @@
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%234f46e5'/><path d='M9 9h4v14H9zM19 9h4v14h-4zM13 14h6v4h-6z' fill='white'/></svg>">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=6">
+<link rel="stylesheet" href="style.css?v=7">
 </head>
 <body>
 
@@ -39,6 +39,7 @@
 <div id="app" class="hidden">
   <header class="top">
     <div class="brand"><span class="logo sm">H</span>Hub</div>
+    <nav class="tabs" aria-label="Pages"><a href="index.html" aria-current="page">Projets</a><a href="acces.html">Accès</a></nav>
     <div class="top-right">
       <span id="syncInfo" class="muted small"></span>
       <button class="icon-btn" data-action="theme" title="Mode clair / sombre" aria-label="Mode clair / sombre"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg></button>
@@ -70,17 +71,6 @@
       <section class="block">
         <div class="block-head"><h2>Maintenant</h2></div>
         <ul id="now" class="now-list"></ul>
-      </section>
-
-      <section class="block" id="accessBlock">
-        <div class="block-head">
-          <h2>Accès</h2>
-          <button class="btn sm" data-action="new-platform">＋ Accès</button>
-        </div>
-        <input id="pfSearch" type="search" class="pf-search" placeholder="Rechercher un accès…" autocomplete="off" aria-label="Rechercher un accès">
-        <div id="pfFilters" class="chips"></div>
-        <div id="platforms"></div>
-        <p class="muted small pf-hint">Liens uniquement : aucun mot de passe ici, utilise ton gestionnaire de mots de passe.</p>
       </section>
 
       <section class="block">
@@ -159,36 +149,12 @@
   </form>
 </dialog>
 
-<!-- ===== Fenêtre d'édition d'un accès ===== -->
-<dialog id="pfEditor" class="editor">
-  <form id="pfForm" method="dialog">
-    <h2 id="pfTitle">Accès</h2>
-    <div class="grid2 pf-top">
-      <label>Icône<input name="icon" maxlength="8" placeholder="🔗" aria-label="Icône (emoji)"></label>
-      <label>Nom<input name="name" required maxlength="60"></label>
-    </div>
-    <label>Lien principal <span class="muted small">(page de connexion ou d'accueil)</span><input name="url" type="url" required placeholder="https://…"></label>
-    <label>Catégorie <span class="muted small">(choisis ou tape-en une)</span><input name="category" list="pfCats" maxlength="40" placeholder="Assurances"></label>
-    <datalist id="pfCats"></datalist>
-    <label>Raccourcis <span class="muted small">(un par ligne : Nom | https://… — ex. Factures, Sinistre, Contrat)</span><textarea name="links" rows="4"></textarea></label>
-    <label>Note <span class="muted small">(sans mot de passe ni numéro de contrat)</span><input name="note" maxlength="140"></label>
-    <label class="check pf-check"><input name="fav" type="checkbox"> Épingler en favori</label>
-    <p id="pfMsg" class="msg"></p>
-    <div class="editor-actions">
-      <button type="button" class="btn danger hidden" id="pfDelete" data-action="delete-platform">Supprimer</button>
-      <span class="spacer"></span>
-      <button type="button" class="btn" data-action="close-pf">Annuler</button>
-      <button type="submit" class="btn primary">Enregistrer</button>
-    </div>
-  </form>
-</dialog>
-
 <!-- ===== Bulle d'explication des termes ===== -->
 <div id="termTip" class="term-tip hidden" role="tooltip"><b></b><span></span></div>
 <!-- ===== Menu de classement d'une info de veille ===== -->
 <div id="flagMenu" class="term-tip flag-menu hidden" role="menu"></div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="app.js?v=6"></script>
+<script src="app.js?v=7"></script>
 </body>
 </html>

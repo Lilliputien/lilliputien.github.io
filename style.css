@@ -250,3 +250,14 @@ details.done-group summary::-webkit-details-marker{display:none}
 html:has(dialog[open]),html:has(dialog[open]) body{overflow:hidden}
 
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+
+/* ----- navigation entre pages ----- */
+.tabs{display:flex;gap:4px;margin-right:auto;margin-left:16px}
+.tabs a{text-decoration:none;font-size:13px;font-weight:600;color:var(--muted);padding:6px 12px;border-radius:8px;min-height:34px;display:inline-flex;align-items:center}
+.tabs a:hover{background:var(--card);color:var(--text)}
+.tabs a[aria-current="page"]{background:var(--card-2);color:var(--text)}
+.tabs a:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+@media (max-width:520px){.tabs{margin-left:8px}.tabs a{padding:6px 9px}}
+
+/* ----- page Accès ----- */
+.page{max-width:1100px;margin:0 auto;padding:16px}
