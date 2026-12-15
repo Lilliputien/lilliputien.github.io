@@ -26,6 +26,9 @@ let FILTER = 'all';
 let VEILLE_DAY = null;    // jour de veille affiché (null = le plus récent)
 let EDITING = null;       // id du projet en cours d'édition, ou null pour un nouveau
 let PROMOTING = null;     // id de l'idée en cours de promotion
+let PF_CAT = 'all';       // filtre du panneau Accès : 'all', '__fav' ou une catégorie
+let PF_Q = '';            // recherche dans le panneau Accès
+let PF_EDITING = null;    // id de l'accès en cours d'édition, ou null pour un nouveau
 let BOOTED = false;
 
 /* ---------- utilitaires ---------- */
@@ -498,13 +501,132 @@ function renderNoteSelect() {
   sel.value = cur;
 }
 
+/* ---------- accès (tuiles) ---------- */
+// Seulement des liens : jamais de mot de passe ni d'identifiant dans cette table.
+const PF_FAV = '__fav';
+const norm = (s) => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+function pfHue(s) { let h = 0; for (const c of String(s || '')) h = (h * 31 + c.charCodeAt(0)) % 360; return h; }
+function pfCategories() {
+  return [...new Set(DATA.platforms.map(p => p.category || 'Autres'))];
+}
+function pfTile(p) {
+  const u = safeUrl(p.url);
+  if (!u) return '';
+  const host = new URL(u).hostname.replace(/^www\./, '');
+  const ico = (p.icon || '').trim() || (p.name || '?').trim().charAt(0).toUpperCase();
+  const links = (Array.isArray(p.links) ? p.links : []).map(l => {
+    const lu = safeUrl(l.url);
+    return lu ? `<a class="tile-link" href="${esc(lu)}" target="_blank" rel="noopener noreferrer">${esc(l.label || new URL(lu).hostname)}</a>` : '';
+  }).join('');
+  return `<article class="tile${p.fav ? ' fav' : ''}" style="--pc:${pfHue(p.category)}">
+    <a class="tile-main" href="${esc(u)}" target="_blank" rel="noopener noreferrer">
+      <span class="tile-ico" aria-hidden="true">${esc(ico)}</span>
+      <span class="tile-txt"><b>${esc(p.name)}</b><small>${esc(p.note || host)}</small></span>
+    </a>
+    <button type="button" class="tile-edit" data-pf-edit="${esc(p.id)}" title="Modifier" aria-label="Modifier ${esc(p.name)}">✎</button>
+    ${links ? `<div class="tile-links">${links}</div>` : ''}
+  </article>`;
+}
 function renderPlatforms() {
-  const groups = {};
-  DATA.platforms.forEach(p => { (groups[p.category || 'Autres'] ||= []).push(p); });
-  $('#platforms').innerHTML = Object.entries(groups).map(([g, list]) => `
-    <div class="pf-group"><div class="label">${esc(g)}</div><div class="pf-links">
-      ${list.map(p => { const u = safeUrl(p.url); return u ? `<a href="${esc(u)}" target="_blank" rel="noopener">${esc(p.name)}</a>` : ''; }).join('')}
-    </div></div>`).join('');
+  const all = DATA.platforms;
+  const cats = pfCategories();
+  if (PF_CAT !== 'all' && PF_CAT !== PF_FAV && !cats.includes(PF_CAT)) PF_CAT = 'all';
+  const favCount = all.filter(p => p.fav).length;
+  $('#pfFilters').innerHTML =
+    `<button class="chip ${PF_CAT === 'all' ? 'on' : ''}" data-pfcat="all">Tous <span class="muted">${all.length}</span></button>` +
+    (favCount ? `<button class="chip ${PF_CAT === PF_FAV ? 'on' : ''}" data-pfcat="${PF_FAV}">★ Favoris <span class="muted">${favCount}</span></button>` : '') +
+    cats.map(c => `<button class="chip ${PF_CAT === c ? 'on' : ''}" data-pfcat="${esc(c)}">${esc(c)} <span class="muted">${all.filter(p => (p.category || 'Autres') === c).length}</span></button>`).join('');
+
+  const q = norm(PF_Q.trim());
+  const match = (p) => {
+    if (PF_CAT === PF_FAV && !p.fav) return false;
+    if (PF_CAT !== 'all' && PF_CAT !== PF_FAV && (p.category || 'Autres') !== PF_CAT) return false;
+    if (!q) return true;
+    const hay = norm([p.name, p.category, p.note, ...(Array.isArray(p.links) ? p.links.map(l => l.label) : [])].join(' '));
+    return hay.includes(q);
+  };
+  const list = all.filter(match);
+  const grid = (items) => `<div class="tiles">${items.map(pfTile).join('')}</div>`;
+  let html;
+  if (!list.length) {
+    html = `<p class="muted pf-empty">${all.length ? 'Aucun accès ne correspond.' : 'Aucun accès pour l\'instant. Utilise « ＋ Accès » pour en ajouter un.'}</p>`;
+  } else if (PF_CAT === 'all' && !q) {
+    // vue d'ensemble : favoris en tête, puis un groupe par catégorie
+    const favs = list.filter(p => p.fav);
+    html = (favs.length ? `<div class="group-title">★ Favoris</div>${grid(favs)}` : '') +
+      cats.map(c => {
+        const items = list.filter(p => !p.fav && (p.category || 'Autres') === c);
+        return items.length ? `<div class="group-title">${esc(c)}</div>${grid(items)}` : '';
+      }).join('');
+  } else {
+    html = grid(list);
+  }
+  $('#platforms').innerHTML = html;
+}
+
+function openPfEditor(id) {
+  PF_EDITING = id ? Number(id) : null;
+  const p = id ? DATA.platforms.find(x => x.id === Number(id)) : { category: (PF_CAT !== 'all' && PF_CAT !== PF_FAV) ? PF_CAT : '', links: [] };
+  if (!p) return;
+  const f = $('#pfForm');
+  $('#pfTitle').textContent = id ? 'Modifier l\'accès' : 'Nouvel accès';
+  f.icon.value = p.icon || '';
+  f.name.value = p.name || '';
+  f.url.value = p.url || '';
+  f.category.value = p.category || '';
+  f.links.value = (Array.isArray(p.links) ? p.links : []).map(l => `${l.label} | ${l.url}`).join('\n');
+  f.note.value = p.note || '';
+  f.fav.checked = !!p.fav;
+  $('#pfCats').innerHTML = pfCategories().map(c => `<option value="${esc(c)}">`).join('');
+  $('#pfDelete').classList.toggle('hidden', !id);
+  $('#pfMsg').textContent = '';
+  $('#pfEditor').showModal();
+  lockScroll();
+  f.scrollTop = 0;
+}
+function closePf() { $('#pfEditor').close(); PF_EDITING = null; }
+
+async function savePf(ev) {
+  ev.preventDefault();
+  const f = $('#pfForm');
+  const msg = (t) => { $('#pfMsg').textContent = t; };
+  const url = safeUrl(f.url.value.trim());
+  if (!url) { msg('Lien principal invalide (il doit commencer par https://).'); return; }
+  let links;
+  try { links = parseLinks(f.links.value); } catch (e) { msg(e.message); return; }
+  const row = {
+    name: f.name.value.trim(),
+    url,
+    category: f.category.value.trim() || 'Autres',
+    icon: f.icon.value.trim() || null,
+    note: f.note.value.trim() || null,
+    links,
+    fav: f.fav.checked,
+  };
+  if (!row.name) { msg('Le nom est obligatoire.'); return; }
+  try {
+    if (PF_EDITING) {
+      const { error } = await sb.from('hub_platforms').update(row).eq('id', PF_EDITING);
+      if (error) throw error;
+    } else {
+      row.sort = Math.max(0, ...DATA.platforms.map(p => p.sort || 0)) + 10;
+      const { error } = await sb.from('hub_platforms').insert(row);
+      if (error) throw error;
+    }
+    closePf();
+    await refresh();
+  } catch (e) {
+    msg('Erreur : ' + (e.message || e));
+  }
+}
+async function deletePf() {
+  if (!PF_EDITING) return;
+  const p = DATA.platforms.find(x => x.id === PF_EDITING);
+  if (!confirm(`Supprimer l'accès « ${p ? p.name : ''} » ?`)) return;
+  const { error } = await sb.from('hub_platforms').delete().eq('id', PF_EDITING);
+  if (error) { $('#pfMsg').textContent = 'Erreur : ' + error.message; return; }
+  closePf();
+  await refresh();
 }
 
 function renderJournal() {
@@ -667,6 +789,10 @@ document.addEventListener('click', (e) => {
   if (fdel) { deleteFlag(fdel.dataset.flagDel); return; }
   const vd = e.target.closest('[data-vday]');
   if (vd) { VEILLE_DAY = vd.dataset.vday; renderVeille(); return; }
+  const pfc = e.target.closest('[data-pfcat]');
+  if (pfc) { PF_CAT = pfc.dataset.pfcat; renderPlatforms(); return; }
+  const pfe = e.target.closest('[data-pf-edit]');
+  if (pfe) { openPfEditor(pfe.dataset.pfEdit); return; }
   const a = e.target.closest('[data-action]');
   if (a) {
     const act = a.dataset.action;
@@ -674,6 +800,9 @@ document.addEventListener('click', (e) => {
     else if (act === 'theme') toggleTheme();
     else if (act === 'new-project') { PROMOTING = null; openEditor(null); }
     else if (act === 'close-editor') closeEditor();
+    else if (act === 'new-platform') openPfEditor(null);
+    else if (act === 'close-pf') closePf();
+    else if (act === 'delete-platform') deletePf();
     return;
   }
   if (e.target.closest('a')) return; // liens des cartes : ne pas ouvrir l'éditeur
@@ -689,6 +818,9 @@ document.addEventListener('click', (e) => {
 $('#loginForm').addEventListener('submit', doLogin);
 $('#editForm').addEventListener('submit', saveEditor);
 $('#editor').addEventListener('close', () => { EDITING = null; PROMOTING = null; unlockScroll(); });
+$('#pfForm').addEventListener('submit', savePf);
+$('#pfEditor').addEventListener('close', () => { PF_EDITING = null; unlockScroll(); });
+$('#pfSearch').addEventListener('input', (e) => { PF_Q = e.target.value; renderPlatforms(); });
 $('#ideaForm').addEventListener('submit', addIdea);
 $('#noteForm').addEventListener('submit', addNote);
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { hideTip(); hideFlagMenu(); } });
