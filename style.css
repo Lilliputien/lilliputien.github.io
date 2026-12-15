@@ -261,3 +261,12 @@ html:has(dialog[open]),html:has(dialog[open]) body{overflow:hidden}
 
 /* ----- page Accès ----- */
 .page{max-width:1100px;margin:0 auto;padding:16px}
+
+/* ----- infobulle des accès ----- */
+.pf-tip{position:fixed;z-index:60;max-width:min(300px,calc(100vw - 16px));padding:10px 12px;border-radius:10px;background:var(--card-2);color:var(--text);border:1px solid var(--border);box-shadow:var(--shadow);font-size:12.5px;line-height:1.45;display:none;pointer-events:none}
+.pf-tip.on{display:block}
+.pf-tip b{display:block;font-size:13px;margin-bottom:3px}
+.pf-tip span{color:var(--muted)}
+.tile-info{display:none;position:absolute;top:34px;right:6px;width:28px;height:28px;border-radius:8px;border:none;background:none;color:var(--muted);cursor:pointer;font-size:15px;line-height:1}
+@media (hover:none){.tile-info{display:block;opacity:.8}}
+@media (max-width:520px){.tile-info{top:30px;right:2px}}

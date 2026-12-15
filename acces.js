@@ -143,11 +143,13 @@ function pfTile(p) {
     const lu = safeUrl(l.url);
     return lu ? `<a class="tile-link" href="${esc(lu)}" target="_blank" rel="noopener noreferrer">${esc(l.label || new URL(lu).hostname)}</a>` : '';
   }).join('');
-  return `<article class="tile${p.fav ? ' fav' : ''}" style="--pc:${pfHue(p.category)}">
+  const info = (p.info || '').trim();
+  return `<article class="tile${p.fav ? ' fav' : ''}${info ? ' has-info' : ''}" data-pf-id="${esc(p.id)}" style="--pc:${pfHue(p.category)}">
     <a class="tile-main" href="${esc(u)}" target="_blank" rel="noopener noreferrer">
       <span class="tile-ico" aria-hidden="true">${esc(ico)}</span>
       <span class="tile-txt"><b>${esc(p.name)}</b><small>${esc(p.note || host)}</small></span>
     </a>
+    ${info ? `<button type="button" class="tile-info" data-pf-info="${esc(p.id)}" aria-label="À quoi sert ${esc(p.name)} ?">ⓘ</button>` : ''}
     <button type="button" class="tile-edit" data-pf-edit="${esc(p.id)}" title="Modifier" aria-label="Modifier ${esc(p.name)}">✎</button>
     ${links ? `<div class="tile-links">${links}</div>` : ''}
   </article>`;
@@ -201,6 +203,7 @@ function openPfEditor(id) {
   f.category.value = p.category || '';
   f.links.value = (Array.isArray(p.links) ? p.links : []).map(l => `${l.label} | ${l.url}`).join('\n');
   f.note.value = p.note || '';
+  f.info.value = p.info || '';
   f.fav.checked = !!p.fav;
   $('#pfCats').innerHTML = pfCategories().map(c => `<option value="${esc(c)}">`).join('');
   $('#pfDelete').classList.toggle('hidden', !id);
@@ -225,6 +228,7 @@ async function savePf(ev) {
     category: f.category.value.trim() || 'Autres',
     icon: f.icon.value.trim() || null,
     note: f.note.value.trim() || null,
+    info: f.info.value.trim() || null,
     links,
     fav: f.fav.checked,
   };
@@ -255,12 +259,73 @@ async function deletePf() {
 }
 
 
+/* ---------- infobulle « à quoi ça sert » ---------- */
+let TIP_EL = null, TIP_FOR = null, TIP_TIMER = null;
+const CAN_HOVER = window.matchMedia('(hover:hover)').matches;
+function tipEl() {
+  if (!TIP_EL) {
+    TIP_EL = document.createElement('div');
+    TIP_EL.id = 'pfTip'; TIP_EL.className = 'pf-tip'; TIP_EL.setAttribute('role', 'tooltip');
+    document.body.appendChild(TIP_EL);
+  }
+  return TIP_EL;
+}
+function showTip(tile) {
+  const p = DATA.platforms.find(x => x.id === Number(tile.dataset.pfId));
+  const info = p && (p.info || '').trim();
+  if (!info) return;
+  const el = tipEl();
+  el.innerHTML = `<b>${esc(p.name)}</b><span>${esc(info)}</span>`;
+  el.style.visibility = 'hidden'; el.classList.add('on');
+  const r = tile.getBoundingClientRect();
+  const w = el.offsetWidth, h = el.offsetHeight, m = 8;
+  let left = Math.min(Math.max(m, r.left), window.innerWidth - w - m);
+  let top = r.bottom + 6;
+  if (top + h > window.innerHeight - m) top = Math.max(m, r.top - h - 6);
+  el.style.left = left + 'px'; el.style.top = top + 'px'; el.style.visibility = '';
+  TIP_FOR = tile;
+  tile.setAttribute('aria-describedby', 'pfTip');
+}
+function hideTip() {
+  clearTimeout(TIP_TIMER);
+  if (TIP_EL) TIP_EL.classList.remove('on');
+  if (TIP_FOR) TIP_FOR.removeAttribute('aria-describedby');
+  TIP_FOR = null;
+}
+document.addEventListener('mouseover', (e) => {
+  if (!CAN_HOVER) return;
+  const t = e.target.closest && e.target.closest('.tile.has-info');
+  if (!t || t === TIP_FOR) return;
+  hideTip();
+  TIP_TIMER = setTimeout(() => showTip(t), 250);
+});
+document.addEventListener('mouseout', (e) => {
+  if (!CAN_HOVER) return;
+  const t = e.target.closest && e.target.closest('.tile');
+  if (t && !t.contains(e.relatedTarget)) hideTip();
+});
+document.addEventListener('focusin', (e) => {
+  const t = e.target.closest && e.target.closest('.tile.has-info');
+  if (t && e.target.classList.contains('tile-main') && e.target.matches(':focus-visible')) { hideTip(); showTip(t); }
+});
+document.addEventListener('focusout', (e) => { if (e.target.closest && e.target.closest('.tile')) hideTip(); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') hideTip(); });
+window.addEventListener('scroll', hideTip, { passive: true });
+window.addEventListener('resize', hideTip);
+
 /* ---------- événements ---------- */
 document.addEventListener('click', (e) => {
   const pfc = e.target.closest('[data-pfcat]');
   if (pfc) { PF_CAT = pfc.dataset.pfcat; renderPlatforms(); return; }
   const pfe = e.target.closest('[data-pf-edit]');
-  if (pfe) { openPfEditor(pfe.dataset.pfEdit); return; }
+  if (pfe) { hideTip(); openPfEditor(pfe.dataset.pfEdit); return; }
+  const pfi = e.target.closest('[data-pf-info]');
+  if (pfi) {
+    const tile = pfi.closest('.tile');
+    if (TIP_FOR === tile) hideTip(); else { hideTip(); showTip(tile); }
+    return;
+  }
+  if (TIP_FOR && !e.target.closest('#pfTip')) hideTip();
   const a = e.target.closest('[data-action]');
   if (a) {
     const act = a.dataset.action;
